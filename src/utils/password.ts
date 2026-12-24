@@ -2,7 +2,7 @@ import argon2 from "argon2";
 import { randomBytes } from "crypto";
 
 const OPTIONS = {
-    type: argon2.argon2id,
+    type: argon2.argon2id as 2,
     memoryCost: 19456,
     timeCost: 2,
     parallelism: 1
