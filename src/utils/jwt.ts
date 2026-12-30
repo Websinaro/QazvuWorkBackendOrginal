@@ -1,8 +1,10 @@
 import jwt from "jsonwebtoken";
-import { env } from "../config/env";
 
-const ISSUER = "qazvuwork-api";
-const AUDIENCE = "qazvuwork-app";
+const JWT_SECRET = process.env.JWT_SECRET;
+
+if (!JWT_SECRET) {
+    throw new Error("JWT_SECRET is not configured");
+}
 
 export const generateAccessToken = (user: {
     id: string;
@@ -13,20 +15,9 @@ export const generateAccessToken = (user: {
             userId: user.id,
             role: user.role
         },
-        env.jwtSecret,
+        JWT_SECRET,
         {
-            algorithm: "HS256",
-            expiresIn: "15m",
-            issuer: ISSUER,
-            audience: AUDIENCE
+            expiresIn: "15m"
         }
     );
-};
-
-export const verifyAccessToken = (token: string) => {
-    return jwt.verify(token, env.jwtSecret, {
-        algorithms: ["HS256"],
-        issuer: ISSUER,
-        audience: AUDIENCE
-    });
 };

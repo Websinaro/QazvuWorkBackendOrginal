@@ -8,77 +8,385 @@ datasource db {
   provider = "postgresql"
 }
 
-enum Role {
-  Customer
-  Professional
-}
-
 model User {
   id        String   @id @default(uuid())
   name      String
   email     String   @unique
   password  String
-  role      Role     @default(Customer)
-  phone     String?  @unique
-  createdAt DateTime @default(now()) @db.Timestamptz(3)
-  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+  role      String   @default("Customer")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
-  detail   SignupDetail?
-  sessions AuthSession[]
-}
+  phone           String? @unique
+  trade           String?
+  available       Boolean @default(false)
+  isSuspended     Boolean @default(false)
+  rating          Float   @default(0)
+  jobsDone        Int     @default(0)
+  serviceRadiusKm Int?
+  latitude        Float?
+  longitude       Float?
 
-model SignupDetail {
-  userId           String   @id
-  addressLine1     String
-  addressLine2     String?
-  pincode          String
-  latitude         Float?
-  longitude        Float?
-  locationLabel    String?
-  categories       String[]
-  serviceLatitude  Float?
-  serviceLongitude Float?
-  serviceRadiusKm  Int?
-  photoUrl         String?
-  photoPublicId    String?
-  termsVersion     String
-  termsAcceptedAt  DateTime @db.Timestamptz(3)
-
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
-}
-
-model AuthSession {
-  id        String    @id @default(uuid())
-  userId    String
-  expiresAt DateTime  @db.Timestamptz(3)
-  revokedAt DateTime? @db.Timestamptz(3)
-  createdAt DateTime  @default(now()) @db.Timestamptz(3)
-
-  user   User           @relation(fields: [userId], references: [id], onDelete: Cascade)
-  tokens RefreshToken[]
-
-  @@index([userId])
-  @@index([expiresAt])
+  tickets                 SupportTicket[]
+  ticketMessages          TicketMessage[]
+  sentChatMessages        ChatMessage[]
+  addresses               Address[]
+  refreshTokens           RefreshToken[]
+  assignedTickets         SupportTicket[]          @relation("TicketAssignee")
+  customerBookings        Booking[]                @relation("CustomerBookings")
+  professionalBookings    Booking[]                @relation("ProfessionalBookings")
+  professionalApplication ProfessionalApplication?
+  notifications           Notification[]
+  deviceTokens            DeviceToken[]
+  reviewsGiven            Review[]                 @relation("CustomerReviews")
+  reviewsReceived         Review[]                 @relation("ProfessionalReviews")
+  payments                Payment[]                @relation("CustomerPayments")
+  quotations              Quotation[]
 }
 
 model RefreshToken {
-  id        String    @id @default(uuid())
-  sessionId String
-  tokenHash String    @unique
-  expiresAt DateTime  @db.Timestamptz(3)
-  usedAt    DateTime? @db.Timestamptz(3)
-  createdAt DateTime  @default(now()) @db.Timestamptz(3)
+  id        String   @id @default(uuid())
+  tokenHash String   @unique
+  userId    String
+  expiresAt DateTime
+  createdAt DateTime @default(now())
 
-  session AuthSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  @@index([sessionId])
-  @@index([expiresAt])
+  @@index([userId])
 }
 
-model RateLimit {
-  key     String   @id
-  count   Int
-  resetAt DateTime @db.Timestamptz(3)
+model Address {
+  id        String    @id @default(uuid())
+  userId    String
+  label     String
+  line1     String
+  city      String
+  pincode   String
+  latitude  Float?
+  longitude Float?
+  isDefault Boolean   @default(false)
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  bookings  Booking[]
 
-  @@index([resetAt])
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model SupportTicket {
+  id         String   @id @default(uuid())
+  userId     String
+  assignedTo String?
+  subject    String
+  status     String   @default("Open")
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  user     User            @relation(fields: [userId], references: [id])
+  assignee User?           @relation("TicketAssignee", fields: [assignedTo], references: [id])
+  messages TicketMessage[]
+
+  @@index([userId])
+  @@index([assignedTo])
+}
+
+model TicketMessage {
+  id        String   @id @default(uuid())
+  ticketId  String
+  senderId  String
+  message   String
+  createdAt DateTime @default(now())
+
+  ticket SupportTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  sender User          @relation(fields: [senderId], references: [id], onDelete: Cascade)
+
+  @@index([ticketId])
+  @@index([senderId])
+}
+
+model Banner {
+  id          String   @id @default(uuid())
+  title       String
+  subtitle    String?
+  imageUrl    String
+  actionType  String   @default("NONE")
+  actionValue String?
+  isActive    Boolean  @default(true)
+  sortOrder   Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([isActive, sortOrder])
+}
+
+model Booking {
+  id             String  @id @default(uuid())
+  customerId     String
+  professionalId String?
+  addressId      String?
+
+  serviceName String
+  description String?
+  scheduledAt DateTime
+
+  addressLine1 String
+  city         String
+  pincode      String
+  latitude     Float?
+  longitude    Float?
+
+  estimatedPrice Decimal? @db.Decimal(10, 2)
+  status         String   @default("Pending")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  customer     User     @relation("CustomerBookings", fields: [customerId], references: [id], onDelete: Restrict)
+  professional User?    @relation("ProfessionalBookings", fields: [professionalId], references: [id], onDelete: SetNull)
+  address      Address? @relation(fields: [addressId], references: [id], onDelete: SetNull)
+
+  review     Review?
+  payments   Payment[]
+  quotations Quotation[]
+  messages   ChatMessage[]
+
+  @@index([customerId])
+  @@index([professionalId])
+  @@index([status])
+  @@index([scheduledAt])
+}
+
+model ProfessionalApplication {
+  id          String    @id @default(uuid())
+  userId      String    @unique
+  trade       String
+  experience  Int
+  description String?
+  status      String    @default("Pending")
+  adminNote   String?
+  reviewedAt  DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([status, createdAt])
+}
+
+model Notification {
+  id        String   @id @default(uuid())
+  userId    String
+  title     String
+  message   String
+  type      String
+  bookingId String?
+  isRead    Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isRead, createdAt])
+  @@index([bookingId])
+}
+
+model DeviceToken {
+  id        String   @id @default(uuid())
+  userId    String
+  token     String   @unique
+  platform  String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model Review {
+  id             String   @id @default(uuid())
+  bookingId      String   @unique
+  customerId     String
+  professionalId String
+  rating         Int
+  comment        String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  booking      Booking @relation(fields: [bookingId], references: [id], onDelete: Restrict)
+  customer     User    @relation("CustomerReviews", fields: [customerId], references: [id], onDelete: Restrict)
+  professional User    @relation("ProfessionalReviews", fields: [professionalId], references: [id], onDelete: Restrict)
+
+  @@index([professionalId, createdAt])
+  @@index([customerId])
+}
+
+model Payment {
+  id         String @id @default(uuid())
+  bookingId  String
+  customerId String
+
+  amount   Decimal @db.Decimal(10, 2)
+  currency String  @default("INR")
+
+  provider          String
+  providerOrderId   String? @unique
+  providerPaymentId String? @unique
+
+  idempotencyKey String  @unique
+  status         String  @default("Pending")
+  paymentMethod  String?
+  failureReason  String?
+
+  capturedAt DateTime?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  booking  Booking @relation(fields: [bookingId], references: [id], onDelete: Restrict)
+  customer User    @relation("CustomerPayments", fields: [customerId], references: [id], onDelete: Restrict)
+
+  @@index([bookingId, status])
+  @@index([customerId, createdAt])
+}
+
+model Quotation {
+  id             String @id @default(uuid())
+  bookingId      String
+  professionalId String
+
+  amount      Decimal @db.Decimal(10, 2)
+  description String?
+  status      String  @default("Pending")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  booking      Booking @relation(fields: [bookingId], references: [id], onDelete: Restrict)
+  professional User    @relation(fields: [professionalId], references: [id], onDelete: Restrict)
+
+  @@index([bookingId, status])
+  @@index([professionalId, createdAt])
+}
+
+model PaymentWebhookEvent {
+  id        String   @id @default(uuid())
+  eventId   String   @unique
+  eventType String
+  processed Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@index([eventType, createdAt])
+}
+
+model AdminAuditLog {
+  id           String   @id @default(uuid())
+  adminId      String
+  targetUserId String?
+  action       String
+  details      String?
+  createdAt    DateTime @default(now())
+
+  @@index([adminId, createdAt])
+  @@index([targetUserId, createdAt])
+  @@index([createdAt])
+}
+
+model ChatMessage {
+  clientId  String?
+  @@unique([bookingId, senderId, clientId])
+  id        String    @id @default(uuid())
+  bookingId String
+  senderId  String
+  content   String
+  createdAt DateTime  @default(now())
+  readAt    DateTime?
+
+  booking Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  sender  User    @relation(fields: [senderId], references: [id], onDelete: Restrict)
+
+  @@index([bookingId, createdAt])
+  @@index([bookingId, readAt])
+  @@index([senderId])
+}
+
+// ---- mobile app ----
+model AppJob {
+  bookingId       String    @id
+  stage           String?
+  emergency       Boolean   @default(false)
+  landmark        String?
+  trackingEnabled Boolean   @default(false)
+  cancelledBy     String?
+  acceptedAt      DateTime?
+  completedAt     DateTime?
+  cancelledAt     DateTime?
+  onTheWayAt      DateTime?
+  arrivedAt       DateTime?
+  nextVisitAt     DateTime?
+  visitNote       String?
+  fromLat         Float?
+  fromLng         Float?
+  otp             String?
+  otpTries        Int       @default(0)
+  otpLockedUntil  DateTime?
+  bill            Json?
+  paymentStatus   String?
+  paidAt          DateTime?
+}
+
+model WorkerProfile {
+  userId     String @id
+  about      String @default("")
+  visitPrice Int?
+  languages  Json   @default("[]")
+  experience Json   @default("[]")
+}
+
+model WorkPhoto {
+  id          String   @id @default(uuid())
+  userId      String
+  kind        String
+  mime        String
+  data        Bytes?
+  url         String?
+  publicId    String?
+  description String
+  createdAt   DateTime @default(now())
+
+  @@index([userId, kind])
+}
+
+model PayoutAccount {
+  userId   String @id
+  vendorId String @unique
+  status   String
+  method   String
+  last4    String
+}
+
+model PaymentLink {
+  bookingId    String   @id
+  linkId       String   @unique
+  url          String
+  amount       Decimal  @db.Decimal(10, 2)
+  commission   Decimal  @db.Decimal(10, 2)
+  workerAmount Decimal  @db.Decimal(10, 2)
+  status       String
+  attempt      Int
+  expiresAt    DateTime
+}
+
+model CallLog {
+  id        String   @id @default(uuid())
+  bookingId String
+  callerId  String
+  calleeId  String
+  status    String
+  seconds   Int      @default(0)
+  startedAt DateTime
+
+  @@index([callerId, startedAt])
+  @@index([calleeId, startedAt])
 }

@@ -2,13 +2,19 @@
   "dependencies": {
     "@prisma/adapter-pg": "^7.10.1",
     "@prisma/client": "^7.10.1",
-    "argon2": "^0.45.3",
+    "cashfree-pg": "^6.0.6",
     "cors": "^2.8.6",
     "dotenv": "^18.0.10",
     "express": "^5.3.0",
+    "express-rate-limit": "^8.7.6",
+    "firebase-admin": "^14.7.0",
+    "hash-wasm": "^4.13.0",
     "helmet": "^9.0.0",
     "jsonwebtoken": "^9.0.3",
-    "pg": "^8.23.1"
+    "pg": "^8.23.1",
+    "rate-limit-redis": "^6.0.2",
+    "redis": "^6.4.0",
+    "socket.io": "^4.8.4"
   },
   "devDependencies": {
     "@types/cors": "^2.8.19",
@@ -18,8 +24,9 @@
     "@types/pg": "^8.23.1",
     "cross-env": "^10.1.0",
     "prisma": "^7.10.1",
+    "socket.io-client": "^4.8.4",
     "tsx": "^4.23.16",
-    "typescript": "^7.1.2"
+    "typescript": "^5.9.3"
   },
   "allowScripts": {
     "argon2@0.45.3": true
@@ -27,13 +34,13 @@
   "scripts": {
     "postinstall": "prisma skills sync || exit 0",
     "dev": "tsx watch src/server.ts",
-    "prisma:generate": "prisma generate --config prisma7.config.ts",
-    "prisma:migrate": "prisma migrate deploy --config prisma7.config.ts",
-    "build": "npm run prisma:generate && tsc",
-    "start": "node dist/server.js",
-    "typecheck": "tsc --noEmit"
+    "build": "tsc",
+    "start": "node dist/src/server.js",
+    "typecheck": "tsc --noEmit",
+    "create-admin": "tsx scripts/create-admin.ts"
   },
-  "engines": {
-    "node": ">=22"
+  "overrides": {
+    "effect": "3.22.1",
+    "mysql2": "3.25.0"
   }
 }

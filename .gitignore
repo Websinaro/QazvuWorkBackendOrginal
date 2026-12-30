@@ -1,4 +1,15 @@
+.env
+.env.*
+!.env.example
+
+firebase-service-account.json
 node_modules/
 dist/
 generated/
-.env
+*.log
+*.zip
+
+# Local test scripts
+test-argon.ts
+verify-user.ts
+test-prisma.ts

@@ -1,38 +1,26 @@
-import app from "./app";
-import { env } from "./config/env";
-import { prisma } from "./config/prisma";
-import { deleteExpiredSessions } from "./services/refresh-token.service";
-import { describeError } from "./utils/errors";
+import "dotenv/config";
+import { createServer } from "http";
+import app, { mobileApi } from "./app";
+import { initializeSocket } from "./config/socket";
+import { connectRateLimitRedis } from "./middlewares/rate-limit.middleware";
 
-const server = app.listen(env.port, (error?: Error) => {
-    if (error) {
-        console.error(`Server failed to start: ${describeError(error)}`);
-        process.exit(1);
-    }
+const PORT = process.env.PORT || 3000;
 
-    console.log(`QazvuWork API running on port ${env.port}`);
-});
+const httpServer = createServer(app);
 
-server.requestTimeout = 60 * 1000;
-server.headersTimeout = 20 * 1000;
+initializeSocket(httpServer);
+httpServer.on("upgrade", mobileApi.upgrade); // wss://<host>/ws
 
-const cleanup = setInterval(() => {
-    deleteExpiredSessions().catch((error) => {
-        console.error(`Session cleanup failed: ${describeError(error)}`);
-    });
-}, 60 * 60 * 1000);
+const startServer = async (): Promise<void> => {
+    await connectRateLimitRedis();
 
-cleanup.unref();
-
-const shutdown = () => {
-    clearInterval(cleanup);
-    setTimeout(() => process.exit(1), 10 * 1000).unref();
-
-    server.close(async () => {
-        await prisma.$disconnect();
-        process.exit(0);
+    httpServer.listen(PORT, () => {
+        console.log(`QazvuWork API running on port ${PORT}`);
+        console.log("Socket.IO server initialized");
     });
 };
 
-process.once("SIGTERM", shutdown);
-process.once("SIGINT", shutdown);
+startServer().catch((error: unknown) => {
+    console.error("Server startup failed:", error);
+    process.exit(1);
+});

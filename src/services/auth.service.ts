@@ -1,85 +1,66 @@
+import { argon2id, argon2Verify } from "hash-wasm";
+import { randomBytes } from "node:crypto";
 import { prisma } from "../config/prisma";
-import { generateAccessToken } from "../utils/jwt";
-import { hashPassword, verifyPassword } from "../utils/password";
-import { HttpError } from "../utils/errors";
-import { uploadPhoto, discardPhoto } from "../utils/cloudinary";
-import { RegisterInput } from "../validators/auth.validator";
-import { createRefreshToken } from "./refresh-token.service";
 
-const alreadyRegistered = () =>
-    new HttpError(409, "Email or phone already registered");
+interface RegisterInput {
+    name: string;
+    email: string;
+    password: string;
+}
+
+const hashPassword = async (password: string): Promise<string> => {
+    return argon2id({
+        password,
+        salt: randomBytes(16),
+        parallelism: 4,
+        iterations: 3,
+        memorySize: 65536,
+        hashLength: 32,
+        outputType: "encoded"
+    }) as Promise<string>;
+};
+
+const verifyPassword = async (
+    password: string,
+    hash: string
+): Promise<boolean> => {
+    return argon2Verify({
+        password,
+        hash
+    });
+};
 
 export const registerUser = async (input: RegisterInput) => {
+    const { name, email, password } = input;
 
-    const { name, email, password, phone, role, detail, photo } = input;
-
-    // Normalize email
     const normalizedEmail = email.trim().toLowerCase();
 
-    // Check existing user
-    const existingUser = await prisma.user.findFirst({
-        where: {
-            OR: [{ email: normalizedEmail }, { phone }]
-        },
-        select: {
-            id: true
-        }
+    const existingUser = await prisma.user.findUnique({
+        where: { email: normalizedEmail }
     });
 
     if (existingUser) {
-        throw alreadyRegistered();
+        throw new Error("EMAIL_ALREADY_REGISTERED");
     }
 
-    // Hash password
     const hashedPassword = await hashPassword(password);
 
-    const uploaded = photo ? await uploadPhoto(photo) : undefined;
-
-    try {
-        return await prisma.$transaction(async (tx) => {
-            // Create user
-            const user = await tx.user.create({
-                data: {
-                    name: name.trim(),
-                    email: normalizedEmail,
-                    password: hashedPassword,
-                    phone,
-                    role,
-                    detail: {
-                        create: {
-                            ...detail,
-                            termsAcceptedAt: new Date(),
-                            photoUrl: uploaded?.url,
-                            photoPublicId: uploaded?.publicId
-                        }
-                    }
-                },
-                select: {
-                    id: true,
-                    name: true,
-                    email: true,
-                    role: true,
-                    createdAt: true
-                }
-            });
-
-            return {
-                user,
-                accessToken: generateAccessToken(user),
-                refreshToken: await createRefreshToken(user.id, tx)
-            };
-        });
-    } catch (error) {
-        if (uploaded) {
-            await discardPhoto(uploaded.publicId, uploaded.deleteToken);
+    const user = await prisma.user.create({
+        data: {
+            name: name.trim(),
+            email: normalizedEmail,
+            password: hashedPassword
+        },
+        select: {
+            id: true,
+            name: true,
+            email: true,
+            role: true,
+            createdAt: true
         }
+    });
 
-        if ((error as { code?: unknown }).code === "P2002") {
-            throw alreadyRegistered();
-        }
-
-        throw error;
-    }
+    return user;
 };
 
 export const loginUser = async (
@@ -89,15 +70,20 @@ export const loginUser = async (
     const normalizedEmail = email.trim().toLowerCase();
 
     const user = await prisma.user.findUnique({
-        where: {
-            email: normalizedEmail
-        }
+        where: { email: normalizedEmail }
     });
 
-    const isPasswordValid = await verifyPassword(user?.password, password);
+    if (!user) {
+        throw new Error("INVALID_CREDENTIALS");
+    }
 
-    if (!user || !isPasswordValid) {
-        throw new HttpError(401, "Invalid email or password");
+    const isPasswordValid = await verifyPassword(
+        password,
+        user.password
+    );
+
+    if (!isPasswordValid) {
+        throw new Error("INVALID_CREDENTIALS");
     }
 
     return {

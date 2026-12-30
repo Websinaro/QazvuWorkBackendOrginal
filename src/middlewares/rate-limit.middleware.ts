@@ -1,55 +1,70 @@
-import { Request, Response, NextFunction } from "express";
-import { createHash } from "crypto";
-import { isIPv6 } from "net";
-import { prisma } from "../config/prisma";
+import rateLimit from "express-rate-limit";
+import { createClient } from "redis";
+import { RedisStore } from "rate-limit-redis";
 
-interface RateLimitOptions {
-    name: string;
-    limit: number;
-    windowSeconds: number;
-    key?: (req: Request) => string;
-}
+const redisClient = createClient(
+    process.env.REDIS_URL ? { url: process.env.REDIS_URL } : {}
+);
 
-export const clientIp = (req: Request): string => {
-    const ip = (req.ip ?? "unknown").split("%")[0];
+redisClient.on("error", (error) => {
+    console.error("Rate-limit Redis connection error:", error.message);
+});
 
-    if (!isIPv6(ip) || ip.includes(".")) {
-        return ip;
-    }
+const createRedisStore = (prefix: string) => {
+    if (!process.env.REDIS_URL) return undefined;
 
-    const [head, tail] = ip.split("::");
-    const start = head ? head.split(":") : [];
-    const end = tail ? tail.split(":") : [];
-    const zeros = tail === undefined ? [] : Array(8 - start.length - end.length).fill("0");
-
-    return [...start, ...zeros, ...end].slice(0, 4).join(":");
+    return new RedisStore({
+        prefix,
+        sendCommand: (...args: string[]) => redisClient.sendCommand(args)
+    });
 };
 
-export const rateLimit = ({ name, limit, windowSeconds, key = clientIp }: RateLimitOptions) =>
-    async (req: Request, res: Response, next: NextFunction) => {
-        const id = createHash("sha256")
-            .update(`${name}:${key(req)}`)
-            .digest("hex");
-
-        const [bucket] = await prisma.$queryRaw<{ count: number; resetAt: Date }[]>`
-            INSERT INTO "RateLimit" ("key", "count", "resetAt")
-            VALUES (${id}, 1, now() + make_interval(secs => ${windowSeconds}::int))
-            ON CONFLICT ("key") DO UPDATE SET
-                "count" = CASE WHEN "RateLimit"."resetAt" <= now() THEN 1 ELSE "RateLimit"."count" + 1 END,
-                "resetAt" = CASE WHEN "RateLimit"."resetAt" <= now() THEN EXCLUDED."resetAt" ELSE "RateLimit"."resetAt" END
-            RETURNING "count", "resetAt"
-        `;
-
-        if (bucket.count > limit) {
-            const retryAfter = Math.max(1, Math.ceil((bucket.resetAt.getTime() - Date.now()) / 1000));
-
-            res.setHeader("Retry-After", retryAfter);
-
-            return res.status(429).json({
-                success: false,
-                message: "Too many attempts. Please try again later."
-            });
+export const connectRateLimitRedis = async (): Promise<void> => {
+    if (!process.env.REDIS_URL) {
+        if (process.env.NODE_ENV === "production") {
+            throw new Error("REDIS_URL is required in production");
         }
+        console.warn("Using in-memory rate limits locally.");
+        return;
+    }
 
-        next();
-    };
+    if (!redisClient.isOpen) await redisClient.connect();
+    await redisClient.ping();
+    console.log("Shared Redis rate-limit store connected.");
+};
+
+export const loginLimiter = rateLimit({
+    store: createRedisStore("qazvuw:rl:login:"),
+    windowMs: 15 * 60 * 1000,
+    limit: 10,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: {
+        success: false,
+        message: "Too many login attempts. Try again later."
+    }
+});
+
+export const registerLimiter = rateLimit({
+    store: createRedisStore("qazvuw:rl:register:"),
+    windowMs: 60 * 60 * 1000,
+    limit: 5,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: {
+        success: false,
+        message: "Too many registration attempts. Try again later."
+    }
+});
+
+export const apiLimiter = rateLimit({
+    store: createRedisStore("qazvuw:rl:api:"),
+    windowMs: 15 * 60 * 1000,
+    limit: 300,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: {
+        success: false,
+        message: "Too many requests. Please try again later."
+    }
+});

@@ -1,0 +1,28 @@
+CREATE TABLE "ChatMessage" (
+    "id" TEXT NOT NULL,
+    "bookingId" TEXT NOT NULL,
+    "senderId" TEXT NOT NULL,
+    "content" TEXT NOT NULL,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "readAt" TIMESTAMP(3),
+    CONSTRAINT "ChatMessage_pkey" PRIMARY KEY ("id")
+);
+
+CREATE INDEX "ChatMessage_bookingId_createdAt_idx"
+ON "ChatMessage"("bookingId", "createdAt");
+
+CREATE INDEX "ChatMessage_bookingId_readAt_idx"
+ON "ChatMessage"("bookingId", "readAt");
+
+CREATE INDEX "ChatMessage_senderId_idx"
+ON "ChatMessage"("senderId");
+
+ALTER TABLE "ChatMessage"
+ADD CONSTRAINT "ChatMessage_bookingId_fkey"
+FOREIGN KEY ("bookingId") REFERENCES "Booking"("id")
+ON DELETE CASCADE ON UPDATE CASCADE;
+
+ALTER TABLE "ChatMessage"
+ADD CONSTRAINT "ChatMessage_senderId_fkey"
+FOREIGN KEY ("senderId") REFERENCES "User"("id")
+ON DELETE RESTRICT ON UPDATE CASCADE;
